@@ -115,7 +115,14 @@ object Updates {
      * something newer. Returns that release, or null when up to date or the
      * check failed.
      */
-    fun checkNow(context: Context): Release? {
+    fun checkNow(context: Context): Release? = try {
+        runCheck(context)
+    } catch (e: Exception) { // never let a check crash the app
+        Log.w(TAG, "update check failed", e)
+        null
+    }
+
+    private fun runCheck(context: Context): Release? {
         if (!enabled) return null
         synchronized(lock) {
             val release = try {
@@ -149,8 +156,13 @@ object Updates {
      */
     fun onAppOpen(activity: Activity, onAvailable: (Release) -> Unit) {
         if (!enabled) return
-        schedule(activity)
-        requestPermissionOnce(activity)
+        // A failure here must never stop the app from opening.
+        try {
+            schedule(activity)
+            requestPermissionOnce(activity)
+        } catch (e: Exception) {
+            Log.w(TAG, "could not set up update checks", e)
+        }
         val app = activity.applicationContext
         val last = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_LAST_CHECK, 0)
         if (System.currentTimeMillis() - last < ON_OPEN_INTERVAL_MS) return
@@ -184,7 +196,13 @@ object Updates {
             .setPeriodic(JOB_INTERVAL_MS, TimeUnit.HOURS.toMillis(2))
             .setPersisted(true) // survives reboots; needs RECEIVE_BOOT_COMPLETED
             .build()
-        if (scheduler.schedule(job) != JobScheduler.RESULT_SUCCESS) Log.w(TAG, "could not schedule update checks")
+        val result = try {
+            scheduler.schedule(job)
+        } catch (e: Exception) { // e.g. SecurityException for a missing permission
+            Log.w(TAG, "could not schedule update checks", e)
+            return
+        }
+        if (result != JobScheduler.RESULT_SUCCESS) Log.w(TAG, "could not schedule update checks")
     }
 
     private fun requestPermissionOnce(activity: Activity) {
