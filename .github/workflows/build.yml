@@ -31,7 +31,7 @@ jobs:
       REDLIB_KEY_PASSWORD: ${{ secrets.REDLIB_KEY_PASSWORD }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Apply redlib_ref override
         if: inputs.redlib_ref != ''
@@ -56,14 +56,15 @@ jobs:
             echo "VERSION_CODE=$(( now / 60 ))"
           } >> "$GITHUB_ENV"
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
 
       - name: Install NDK ${{ env.NDK_VERSION }}
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          # yes keeps answering after sdkmanager exits; hide its "Broken pipe".
+          yes 2> /dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
@@ -90,7 +91,9 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "REDLIB_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic # the MIT cache; v6 defaults to a proprietary one
 
       - name: Build APK
         run: |
@@ -104,13 +107,13 @@ jobs:
           [[ "$ref" =~ ^[0-9a-f]{40}$ ]] && ref="${ref:0:7}"
           cp app/build/outputs/apk/release/app-release.apk "redlib-android-${ref//\//-}.apk"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: redlib-android
           path: redlib-android-*.apk
 
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: redlib-android-*.apk
