@@ -12,6 +12,10 @@ on:
         description: Build this redlib ref (tag, branch or commit) instead of the one in versions.env
         type: string
         default: ""
+      release_tag:
+        description: Tag of the release this APK will be published under
+        type: string
+        default: ""
 
 permissions:
   contents: write # attach APKs to releases on tag pushes
@@ -37,6 +41,20 @@ jobs:
 
       - name: Read pinned versions
         run: grep -E '^[A-Z_]+=' versions.env >> "$GITHUB_ENV"
+
+      # Baked into the app so it can tell when a newer release exists.
+      - name: Build metadata
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          tag="$INPUT_TAG"
+          if [ -z "$tag" ] && [ "$GITHUB_REF_TYPE" = tag ]; then tag="$GITHUB_REF_NAME"; fi
+          now="$(date +%s)"
+          {
+            echo "RELEASE_TAG=$tag"
+            echo "BUILD_TIME=$now"
+            echo "VERSION_CODE=$(( now / 60 ))"
+          } >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -77,7 +95,11 @@ jobs:
       - name: Build APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease -Predlib.skip=true
+          ./gradlew --no-daemon assembleRelease -Predlib.skip=true \
+            "-Predlib.updateRepo=$GITHUB_REPOSITORY" \
+            "-Predlib.releaseTag=$RELEASE_TAG" \
+            "-Predlib.buildTime=$BUILD_TIME" \
+            "-Predlib.versionCode=$VERSION_CODE"
           ref="$REDLIB_REF"
           [[ "$ref" =~ ^[0-9a-f]{40}$ ]] && ref="${ref:0:7}"
           cp app/build/outputs/apk/release/app-release.apk "redlib-android-${ref//\//-}.apk"

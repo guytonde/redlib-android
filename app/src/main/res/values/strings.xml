@@ -6,4 +6,9 @@
     <string name="timeout">redlib did not start within 60 seconds.</string>
     <string name="retry">Retry</string>
     <string name="no_app_for_link">No app can open this link</string>
+    <string name="update_channel">App updates</string>
+    <string name="update_title">Redlib update available</string>
+    <string name="update_text">%1$s is ready to install</string>
+    <string name="update_download">Download APK</string>
+    <string name="update_toast">Update available: %1$s. Allow notifications to hear about the next one.</string>
 </resources>

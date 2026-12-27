@@ -19,6 +19,23 @@ val redlibAbis: List<String> = providers.gradleProperty("redlib.abis").getOrElse
     .split(',').map { it.trim() }.filter { it.isNotEmpty() }
 val skipRedlibBuild: Boolean = providers.gradleProperty("redlib.skip").map { it.toBoolean() }.getOrElse(false)
 
+// Release metadata, passed in by CI (.github/workflows/build.yml). The app checks
+// UPDATE_REPO's GitHub releases and notifies when one newer than this build exists.
+// Local builds leave UPDATE_REPO empty, which turns the check off, unless you pass
+// -Predlib.updateRepo=owner/repo yourself.
+fun prop(name: String, default: String) = providers.gradleProperty(name).getOrElse(default).trim()
+val updateRepo = prop("redlib.updateRepo", "")
+val releaseTag = prop("redlib.releaseTag", "")
+// Without a build time, a local build with an update repo compares against "now".
+val buildTime = prop("redlib.buildTime", "").ifEmpty {
+    if (updateRepo.isEmpty()) "0" else (System.currentTimeMillis() / 1000).toString()
+}.toLong()
+val appVersionCode = prop("redlib.versionCode", "1").toInt()
+require(updateRepo.isEmpty() || updateRepo.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))) {
+    "redlib.updateRepo must look like owner/repo, got '$updateRepo'"
+}
+require(releaseTag.matches(Regex("[A-Za-z0-9_.+-]*"))) { "unexpected characters in redlib.releaseTag '$releaseTag'" }
+
 android {
     namespace = "io.github.guytonde.redlib"
     compileSdk = 35
@@ -27,9 +44,13 @@ android {
         applicationId = "io.github.guytonde.redlib"
         minSdk = versions.getProperty("ANDROID_API_LEVEL").toInt()
         targetSdk = 35
-        versionCode = 1
+        versionCode = appVersionCode
         versionName = "0.1.0+redlib.$redlibRef"
         ndk { abiFilters += redlibAbis }
+
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
+        buildConfigField("String", "RELEASE_TAG", "\"$releaseTag\"")
+        buildConfigField("long", "BUILD_TIME", "${buildTime}L")
     }
 
     signingConfigs {
@@ -51,6 +72,10 @@ android {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {

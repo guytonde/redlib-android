@@ -9,6 +9,11 @@ on:
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:
+    inputs:
+      force:
+        description: Build and release even if redlib has not changed
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -22,11 +27,14 @@ jobs:
       latest: ${{ steps.find.outputs.latest }}
       mode: ${{ steps.find.outputs.mode }}
       update: ${{ steps.find.outputs.update }}
+      label: ${{ steps.find.outputs.label }}
+      tag: ${{ steps.find.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
       - id: find
         env:
           GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force || false }}
         run: |
           repo="$(sed -n 's/^REDLIB_REPO=//p' versions.env)"
           current="$(sed -n 's/^REDLIB_REF=//p' versions.env)"
@@ -42,13 +50,28 @@ jobs:
             latest="$(gh api "repos/$slug/releases/latest" --jq .tag_name)"
             [ -n "$latest" ] || { echo "no releases found in $repo" >&2; exit 1; }
           fi
-          if [ "$current" != "$latest" ]; then update=true; else update=false; fi
+          if [ "$current" != "$latest" ]; then
+            update=true
+          elif [ "$FORCE" = true ]; then
+            update=true # rebuild the pinned version
+          else
+            update=false
+          fi
+          # The release tag is decided here so the build can bake it into the
+          # app, which compares it with the newest release to offer updates.
+          if [ "$mode" = commit ]; then label="${latest:0:7}"; else label="$latest"; fi
+          tag="android-$label"
+          if [ -n "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then
+            tag="$tag-r$GITHUB_RUN_NUMBER"
+          fi
           {
             echo "repo=$repo"
             echo "current=$current"
             echo "latest=$latest"
             echo "mode=$mode"
             echo "update=$update"
+            echo "label=$label"
+            echo "tag=$tag"
           } >> "$GITHUB_OUTPUT"
           echo "$repo: pinned $current, newest $latest ($mode)"
 
@@ -58,6 +81,7 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       redlib_ref: ${{ needs.check.outputs.latest }}
+      release_tag: ${{ needs.check.outputs.tag }}
     secrets: inherit
 
   publish:
@@ -68,6 +92,8 @@ jobs:
       CURRENT: ${{ needs.check.outputs.current }}
       LATEST: ${{ needs.check.outputs.latest }}
       MODE: ${{ needs.check.outputs.mode }}
+      LABEL: ${{ needs.check.outputs.label }}
+      TAG: ${{ needs.check.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
 
@@ -79,13 +105,13 @@ jobs:
         run: |
           web="${REPO%.git}"
           if [ "$MODE" = commit ]; then
-            label="${LATEST:0:7}"
-            notes="Built from $web/commit/$LATEST. Changes since the last build: $web/compare/${CURRENT:0:7}...${LATEST:0:7}"
+            notes="Built from $web/commit/$LATEST."
+            if [ "$CURRENT" != "$LATEST" ]; then
+              notes="$notes Changes since the last build: $web/compare/${CURRENT:0:7}...${LATEST:0:7}"
+            fi
           else
-            label="$LATEST"
             notes="Built from $web/releases/tag/$LATEST."
           fi
-          echo "LABEL=$label" >> "$GITHUB_ENV"
           echo "NOTES=$notes" >> "$GITHUB_ENV"
 
       # Only reached when the build above succeeded, so main never points at
@@ -93,6 +119,10 @@ jobs:
       - name: Commit the version bump
         run: |
           sed -i "s|^REDLIB_REF=.*|REDLIB_REF=$LATEST|" versions.env
+          if git diff --quiet; then
+            echo "versions.env already pins $LATEST"
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "Bump redlib to $LABEL"
@@ -103,6 +133,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "android-$LABEL" redlib-android-*.apk \
+          gh release create "$TAG" redlib-android-*.apk \
             --title "Redlib $LABEL for Android" \
             --notes "$NOTES"

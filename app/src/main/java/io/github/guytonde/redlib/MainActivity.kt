@@ -63,6 +63,19 @@ class MainActivity : Activity() {
         pendingPath = savedInstanceState?.getString(STATE_PATH) ?: pathFromIntent(intent) ?: "/"
         RedlibServer.start(this)
         waitForServer()
+        Updates.onAppOpen(this) { release ->
+            // Only called when notifications are off; show it in the app instead.
+            mainHandler.post {
+                if (!isDestroyed) {
+                    Toast.makeText(this, getString(R.string.update_toast, release.title), Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        Updates.onPermissionResult(this, requestCode, grantResults)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -164,6 +177,7 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 30) {
             // Draw edge to edge (mandatory from API 35) and pad for the bars,
             // cutouts and keyboard ourselves.
+            @Suppress("DEPRECATION") // still needed for edge to edge on API 30 to 34
             window.setDecorFitsSystemWindows(false)
             root.setOnApplyWindowInsetsListener { view, insets ->
                 val bars = insets.getInsets(

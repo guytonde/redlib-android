@@ -38,6 +38,14 @@ base64 -w0 release.jks   # value for REDLIB_KEYSTORE_BASE64
 
 When there is something newer, it builds it with this shim. When the build passes it commits the bump to main and publishes a GitHub release named `android-<short hash or tag>` with the APK, which Obtainium can follow. A failing build changes nothing, so you get a failed run instead of a broken main. A passing build only proves the code compiles: a fork commit that builds but behaves badly still ships. Run it by hand from the Actions tab with Run workflow. Needs no extra secrets, but main must allow pushes from GitHub Actions (no branch protection blocking it).
 
+## Update notifications
+
+The app checks this repo's GitHub releases when you open it and about twice a day in the background, and posts a notification when a release newer than the installed one exists. Tapping it opens the release page; Download APK fetches the file directly. It asks for notification permission on first launch (Android 13+); if you refuse, it shows a message in the app instead. Turn the notifications off in App info, Notifications.
+
+This needs the repo to stay public, and the signing secrets above: Android only installs an update over the app when both are signed with the same key. Locally built APKs don't check for updates unless you pass `-Predlib.updateRepo=owner/repo`.
+
+To publish a release without waiting for a new redlib commit (for example after changing the app), run Track redlib from the Actions tab with "Build and release even if redlib has not changed" ticked, or push a tag such as `v0.2.0`.
+
 ## Build locally (Linux or macOS)
 
 You need rustup, cmake, clang with libclang (BoringSSL's bindings are generated with bindgen), a host C compiler, git, JDK 17 and the Android SDK (Android Studio installs it). On Arch: `sudo pacman -S rustup cmake clang jdk17-openjdk`. On Debian or Ubuntu: `sudo apt install build-essential cmake clang libclang-dev openjdk-17-jdk`.
